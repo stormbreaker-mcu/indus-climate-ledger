@@ -2,11 +2,15 @@
 
 Produced by the AI Production Studio (`studio/`) from the brief
 *"In 1859 a solar storm so vast sets telegraph wires on fire and auroras
-blaze over the equator"* — seed `1859`, 6 shots, quality `best`,
-9:16 vertical (360x640 master, upscale-safe to 1080x1920).
+blaze over the equator"* — seed `1859`, 6 shots, 9:16 vertical.
 
-- **Reel:** `master_vertical.gif` (144 frames @ 12 fps, 16.5 s, QC PASS)
-- **Thumbnail:** `thumbnail.png` (720x1280, crisis-peak plate + title type)
+- **Reel:** `master_vertical.mp4` — native 1080x1920 H.264 (crf 20, 24 fps,
+  16.46 s, QC PASS). Plates rendered at 2x supersampling (2160x3840 internal,
+  Lanczos downsample), finished with grade + grain + vignette, then cut to
+  the editorial timeline: each shot's loop plate cycles for its exact
+  `duration_s` at 24 fps, so the video matches the EDL and voiceover
+  timecodes below.
+- **Thumbnail:** `thumbnail.png` (1080x1920, crisis-peak plate + title type)
 
 ## Packaging
 
@@ -62,5 +66,9 @@ impact, music per shot — mix bus 5.1, runtime `00:00:16:11` @ 24 fps).
 ```bash
 python -m studio.cli run \
   --brief "In 1859 a solar storm so vast sets telegraph wires on fire and auroras blaze over the equator" \
-  --shots 6 --seed 1859 --width 360 --height 640 --quality best
+  --shots 6 --seed 1859 --width 1080 --height 1920 --quality good
 ```
+
+The MP4 master was encoded from the finished plates with ffmpeg
+(libx264, yuv420p, faststart), with each shot's 16-frame loop cycled to its
+editorial duration at 24 fps.
