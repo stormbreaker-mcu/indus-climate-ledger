@@ -100,4 +100,17 @@ Sharma, H. (2026). The Climate-Resilience Ledger: Reinterpreting the Indus Scrip
 ```
 
 ---
+## 7. VFX Forge — AI-Agent VFX Toolkit
+
+`vfx_forge/` is a self-contained visual-effects toolkit designed to be operated by AI agents. It ships three backends (procedural shader scenes, motion graphics as Lottie/SVG/HTML, and video post-effects), an agent-facing CLI whose every command emits a JSON envelope, and an MCP server (`python -m vfx_forge.cli serve`) so MCP-capable agents can call it directly as tools. All effects are seeded and deterministic; parameters are discoverable via `vfx list` / `vfx info` / `vfx schema`.
+
+```bash
+python -m vfx_forge.cli shader --effect fire --width 480 --height 480 --frames 24 --fps 12 --seed 7 --out fire.gif
+python -m vfx_forge.cli motion --effect typewriter --text "Hello, World!" --format lottie --out intro.json
+python -m vfx_forge.cli video --input fire.gif --effect vhs --strength 1.2 --out fire_vhs.gif
+```
+
+Dependencies and full agent integration guide: [`vfx_forge/README.md`](vfx_forge/README.md). Tests: `python -m unittest tests.test_vfx_forge`.
+
+---
 **Contact:** Harshit Sharma — harshit28102@gmail.com
