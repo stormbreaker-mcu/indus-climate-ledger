@@ -47,10 +47,10 @@ def register(mcp):
 
     @mcp.tool()
     def studio_run(brief: str, shot_count: int = 5, seed: int = 0, project_dir: str = "",
-                   width: int = 480, height: int = 270) -> str:
-        """Run the full production: script, storyboard, previz, Blender 3D scripts, VFX Forge effects, Resolve timeline/grade, sound cues, QC, and delivery manifest. Returns the project manifest path."""
+                   width: int = 480, height: int = 270, quality: str = "good") -> str:
+        """Run the full production: script, storyboard, previz, Blender 3D scripts, VFX Forge effects, Resolve timeline/grade, sound cues, QC, and delivery manifest. Quality: draft, good, or best. Returns the project manifest path."""
         def call():
-            return pipeline.run(brief, shot_count, seed, project_dir or None, width, height)
+            return pipeline.run(brief, shot_count, seed, project_dir or None, width, height, quality)
         return _tool(call)
 
     @mcp.tool()

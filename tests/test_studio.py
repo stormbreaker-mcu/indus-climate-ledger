@@ -178,8 +178,45 @@ class TestPipeline(unittest.TestCase):
             self.assertIn(task["stage"], agent["stages"], task["task_id"])
 
     def test_keyword_effect_mapping(self):
-        shots = pipeline.build_shot_list("a dragon breathes fire over the sea", 1, 0)
-        self.assertEqual(shots[0]["vfx_effect"], "fire")
+        shots = pipeline.build_shot_list("a dragon breathes fire over the sea", 6, 0)
+        effects = [s["vfx_effect"] for s in shots]
+        self.assertIn("fire", effects)
+        self.assertGreaterEqual(len(set(effects)), 3, effects)
+        self.assertIn("fire", [s["vfx_effect"] for s in pipeline.build_shot_list("a dragon breathes fire", 2, 0)])
+
+    def test_quality_dial_frame_counts(self):
+        base = dict(project_dir=None, width=96, height=54)
+        counts = {}
+        for quality in ("draft", "good", "best"):
+            d = tempfile.mkdtemp()
+            r = pipeline.run("quality dial test", shot_count=1, seed=5,
+                             project_dir=os.path.join(d, "p"), quality=quality)
+            manifest = json.load(open(r["manifest"]))
+            counts[quality] = manifest["quality"]
+            plate = [f for f in manifest["artifacts"]["vfx"] if "_post" not in f][0]
+            from PIL import Image
+            with Image.open(plate) as im:
+                counts[quality + "_frames"] = getattr(im, "n_frames", 1)
+        self.assertEqual(counts["draft"], "draft")
+        self.assertEqual(counts["good"], "good")
+        self.assertEqual(counts["best"], "best")
+        self.assertLess(counts["draft_frames"], counts["good_frames"])
+        self.assertLess(counts["good_frames"], counts["best_frames"])
+
+    def test_qc_reports_per_shot_image_stats(self):
+        d = tempfile.mkdtemp()
+        r = pipeline.run("qc stats test", shot_count=2, seed=7, project_dir=os.path.join(d, "p"))
+        qc = json.load(open(r["qc"]["report"]))
+        self.assertEqual(len(qc["shots"]), 2)
+        for entry in qc["shots"]:
+            self.assertIn("shot_id", entry)
+            self.assertIn("luma_mean", entry)
+            self.assertIn("flags", entry)
+            self.assertIsInstance(entry["flags"], list)
+
+    def test_unknown_quality_rejected(self):
+        with self.assertRaises(ValueError):
+            pipeline.run("x", shot_count=1, seed=1, project_dir=tempfile.mkdtemp(), quality="ultra")
 
     def test_run_end_to_end(self):
         r = pipeline.run("A lighthouse keeper discovers an ocean of stars",

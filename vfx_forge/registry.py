@@ -56,6 +56,8 @@ def _common_render_params(extra=None):
         param("seed", "integer", 0, "Deterministic random seed."),
         param("speed", "number", 1.0, "Animation speed multiplier.", 0.1, 10.0),
         param("palette", "string", None, "Color palette name.", enum=sorted(PALETTES)),
+        param("supersample", "integer", 1, "Anti-aliasing quality: 2 renders at 2x resolution and downsamples.", 1, 2),
+        param("dither", "boolean", True, "Dither output to prevent color banding."),
     ]
     if extra:
         params.extend(extra)
@@ -144,6 +146,12 @@ def validate_params(backend, name, given):
             val = int(val)
         elif p["type"] == "number":
             val = float(val)
+        elif p["type"] == "boolean":
+            if isinstance(val, str):
+                low = val.strip().lower()
+                val = low not in ("0", "false", "no", "off", "")
+            else:
+                val = bool(val)
         elif p["type"] == "string":
             val = str(val)
         if "enum" in p and val not in p["enum"]:

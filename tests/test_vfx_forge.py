@@ -7,6 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 os.chdir(tempfile.mkdtemp(prefix="vfx_forge_test_"))
@@ -206,6 +209,65 @@ class TestLottieValidation(unittest.TestCase):
             "shapes": []}]}
         with self.assertRaises(ValueError):
             motion.validate_lottie(bad)
+
+
+class TestShaderQuality(unittest.TestCase):
+    def test_supersample_renders_exact_size_and_differs(self):
+        a, meta_a = shaders.render_frames("fire", 64, 48, 2, 8, 1, None, 1.0, {"supersample": 2})
+        b, meta_b = shaders.render_frames("fire", 64, 48, 2, 8, 1, None, 1.0, {"supersample": 1})
+        self.assertEqual(len(a), 2)
+        self.assertEqual(a[0].shape, (48, 64, 3))
+        self.assertEqual(meta_a["supersample"], 2)
+        self.assertEqual(meta_b["supersample"], 1)
+        self.assertFalse(np.array_equal(a, b))
+
+    def test_dither_toggle(self):
+        d, meta_d = shaders.render_frames("plasma", 48, 48, 1, 8, 2, None, 1.0, {"dither": True})
+        n, meta_n = shaders.render_frames("plasma", 48, 48, 1, 8, 2, None, 1.0, {"dither": False})
+        self.assertTrue(meta_d["dither"])
+        self.assertFalse(meta_n["dither"])
+        self.assertFalse(np.array_equal(d, n))
+
+    def test_registry_boolean_coercion(self):
+        p = registry.validate_params("shader", "fire", {"dither": "false", "supersample": "2"})
+        self.assertIs(p["dither"], False)
+        self.assertEqual(p["supersample"], 2)
+
+    def test_finish_grade_reduces_saturation(self):
+        plate, _ = shaders.render_frames("fire", 64, 48, 2, 8, 1, "fire", 1.0, None)
+        raw_dir = tempfile.mkdtemp()
+        raw_path = os.path.join(raw_dir, "plate.gif")
+        Image.fromarray(plate[0], mode="RGB").save(raw_path)
+
+        def sat(arr):
+            rgb = arr.astype(np.float64) / 255.0
+            mx = rgb.max(-1)
+            mn = rgb.min(-1)
+            return float(np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0).mean())
+
+        frames = [np.asarray(Image.open(raw_path).convert("RGB"))]
+        graded = video_fx.grade_frames(frames, {
+            "look": "bleach_bypass", "lift": [0.01, 0.01, 0.01],
+            "gamma": [0.9, 0.9, 0.9], "gain": [1.15, 1.15, 1.15], "saturation": 0.55})
+        self.assertLess(sat(graded[0]), sat(frames[0]))
+
+    def test_finish_adds_steps_and_changes_output(self):
+        plate, _ = shaders.render_frames("nebula", 64, 48, 2, 8, 3, "sunset", 1.0, None)
+        plate_path = os.path.join(tempfile.mkdtemp(), "plate.gif")
+        imgs = [Image.fromarray(f, mode="RGB") for f in plate]
+        imgs[0].save(plate_path, save_all=True, append_images=imgs[1:], duration=120, loop=0)
+        out_dir = tempfile.mkdtemp()
+        result = video_fx.finish(plate_path, "glow",
+                                 recipe={"look": "night_neon", "lift": [0, 0, 0.05],
+                                         "gamma": [0.9, 0.95, 1.1], "gain": [0.85, 0.95, 1.2],
+                                         "saturation": 1.25},
+                                 seed=4, out=os.path.join(out_dir, "post.gif"))
+        self.assertEqual(result["frames"], 2)
+        self.assertEqual(result["finish"], ["post:glow", "grade:night_neon", "grain", "vignette"])
+        with Image.open(plate_path) as raw, Image.open(result["path"]) as done:
+            raw.seek(0)
+            done.seek(0)
+            self.assertFalse(np.array_equal(np.asarray(raw.convert("RGB")), np.asarray(done.convert("RGB"))))
 
 
 class TestCli(unittest.TestCase):

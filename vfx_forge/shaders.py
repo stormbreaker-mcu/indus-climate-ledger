@@ -83,27 +83,33 @@ def _grid(width, height):
 
 
 def _plasma(xs, ys, t, seed, params):
+    q = _fbm(xs * 1.5 + t * 0.15, ys * 1.5, seed, 3)
     v = (
-        np.sin(xs * 3.0 + t)
+        np.sin(xs * 3.0 + 2.0 * q + t)
         + np.sin(ys * 3.0 - t * 1.3)
-        + np.sin((xs + ys) * 2.5 + t * 0.7)
-        + 2.0 * _fbm(xs * 1.5 + seed, ys * 1.5, seed, 3)
+        + np.sin((xs + ys) * 2.5 + t * 0.7 + 3.0 * q)
+        + 2.0 * _fbm(xs * 1.5 + seed, ys * 1.5, seed + 1, 3)
     )
-    return _clamp01(0.5 + 0.125 * v)
+    return _clamp01(0.5 + 0.11 * v)
 
 
 def _fire(xs, ys, t, seed, params):
     intensity = float(params.get("intensity", 1.0))
     h = (1.0 - ys) * 0.5
-    n = _fbm(xs * 3.0, ys * 2.0 - t * 1.8, seed, 4)
-    flame = h * intensity * 1.4 - np.abs(xs) * 0.35 + n * 0.7 - 0.45
-    return _clamp01(flame) ** 1.4
+    warp = _fbm(xs * 2.0, ys * 2.0 - t * 0.5, seed + 3, 3)
+    n = _fbm(xs * 3.0 + 1.6 * warp, ys * 2.2 - t * 1.8, seed, 5)
+    flame = h * intensity * 1.5 - np.abs(xs) * 0.3 + n * 0.85 - 0.5
+    body = _clamp01(flame) ** 1.3
+    embers = _clamp01(_fbm(xs * 9.0, ys * 9.0 - t * 3.0, seed + 9, 3) - 0.72) * 2.5 * h
+    return _clamp01(body + embers * 0.6)
 
 
 def _caustics(xs, ys, t, seed, params):
     q = _fbm(xs * 3.0, ys * 3.0 - t * 0.6, seed, 4)
     v = _fbm(xs * 3.0 + 2.0 * q, ys * 3.0 + t * 0.4, seed + 7, 4)
-    return _clamp01(v ** 3.0 * 2.2)
+    ridges = (1.0 - np.abs(2.0 * v - 1.0)) ** 6.0
+    depth = 0.35 + 0.65 * _clamp01((ys + 1.0) * 0.5 + 0.2)
+    return _clamp01(ridges * 1.6 * depth)
 
 
 def _starfield(xs, ys, t, seed, params):
@@ -132,7 +138,8 @@ def _starfield(xs, ys, t, seed, params):
 def _nebula(xs, ys, t, seed, params):
     q = _fbm(xs * 2.0, ys * 2.0, seed, 5)
     r = _fbm(xs * 2.0 + 1.7 * q + 0.3 * t, ys * 2.0 + 1.7 * q - 0.2 * t, seed + 31, 5)
-    return _clamp01(0.75 * r + 0.25 * q)
+    stars = _clamp01(_fbm(xs * 24.0, ys * 24.0, seed + 77, 2) - 0.88) * 6.0
+    return _clamp01(0.72 * r + 0.22 * q + stars * (1.0 - 0.5 * r))
 
 
 def _tunnel(xs, ys, t, seed, params):
@@ -140,17 +147,19 @@ def _tunnel(xs, ys, t, seed, params):
     warp = 3.0 * _fbm(xs * 2.0, ys * 2.0, seed, 3)
     v = 0.5 + 0.5 * np.sin(9.0 * r - t * 3.0 + warp)
     depth = _clamp01(r * 1.6)
-    return _clamp01(v * depth)
+    fog = np.exp(-1.2 * _clamp01(r - 0.35))
+    return _clamp01(v * depth * (0.55 + 0.45 * fog) + 0.25 * fog)
 
 
 def _aurora(xs, ys, t, seed, params):
+    stars = _clamp01(_fbm(xs * 30.0, ys * 30.0, seed + 21, 2) - 0.9) * 2.2
     band = 0.0
     for k in range(3):
         w = 1.5 * _fbm(xs * 1.2 + t * 0.25 + k * 0.35, np.zeros_like(xs) + k * 3.1, seed + k, 4) - 0.25
         center = w * 0.7 - 0.15 + k * 0.12
         band = band + np.exp(-((ys - center) ** 2) / (0.02 + 0.015 * (k + 1)))
     shimmer = 0.6 + 0.4 * _fbm(xs * 2.0 - t * 0.5, ys, seed + 11, 3)
-    return _clamp01(band * shimmer * 0.55)
+    return _clamp01(band * shimmer * 0.55 + stars)
 
 
 EVALUATORS = {
@@ -185,15 +194,25 @@ def render_frames(effect, width, height, frames, fps, seed, palette, speed, extr
     if palette not in PALETTES:
         raise ValueError("unknown palette '%s'; expected one of %s" % (palette, ", ".join(sorted(PALETTES))))
     extra = dict(extra or {})
+    ss = max(1, min(int(extra.get("supersample") or 1), 2))
+    dither = extra.get("dither", True) not in (False, 0, "0", None)
     fn = EVALUATORS[effect]
-    xs, ys = _grid(width, height)
+    xs, ys = _grid(width * ss, height * ss)
+    rng = np.random.default_rng(seed + 12345)
     out = []
     for i in range(frames):
         t = (i / fps) * float(speed)
         field = _clamp01(fn(xs, ys, t, seed, extra))
-        rgb = _palette(palette, field)
-        out.append(rgb.astype(np.uint8))
-    return out, {"width": width, "height": height, "frames": frames, "fps": fps, "palette": palette}
+        field = field + 0.18 * (field * field * (3.0 - 2.0 * field) - field)
+        rgb = _palette(palette, _clamp01(field))
+        if dither:
+            rgb = rgb + rng.uniform(-0.5, 0.5, rgb.shape)
+        frame = np.clip(rgb, 0, 255).astype(np.uint8)
+        if ss > 1:
+            frame = np.asarray(Image.fromarray(frame).resize((width, height), Image.LANCZOS))
+        out.append(frame)
+    return out, {"width": width, "height": height, "frames": frames, "fps": fps,
+                 "palette": palette, "supersample": ss, "dither": dither}
 
 
 def _write_gif(frames, fps, path):
@@ -262,7 +281,7 @@ def render(effect, **kwargs):
         kwargs.get("seed", 0),
         kwargs.get("palette"),
         kwargs.get("speed", 1.0),
-        {k: v for k, v in kwargs.items() if k in ("intensity", "density")},
+        {k: v for k, v in kwargs.items() if k in ("intensity", "density", "supersample", "dither")},
     )
     out = check_path(kwargs.get("out"), "output path")
     ext = None

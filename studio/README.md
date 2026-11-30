@@ -38,6 +38,9 @@ python -m studio.cli plan --brief "A lighthouse keeper discovers an ocean of sta
 
 # actually make it (writes a full project folder)
 python -m studio.cli run --brief "A lighthouse keeper discovers an ocean of stars" --shots 4 --seed 7
+
+# quality dial: draft (fast), good (default), best (24-frame plates, 2x supersampling)
+python -m studio.cli run --brief "A dragon awakens beneath a burning city" --shots 6 --seed 42 --quality best
 ```
 
 Project folder layout:
@@ -56,6 +59,33 @@ studio_projects/<slug>/
 ├── 10_deliver/render_preset.json
 └── manifest.json         # every artifact, every task, every assigned agent
 ```
+
+## Quality pipeline
+
+Every shot moves through a beat structure (`BEAT_SEQUENCE` in
+`studio/pipeline.py`) so a production has narrative variety instead of the
+same effect repeated: establishing nebula → keyword-matched "hero" effect →
+tension/turning-point beats → escalated hero peak at 1.8x intensity →
+revelation → calm → final image. The hero effect is chosen from the brief by
+keyword (dragon/fire → fire, ocean → caustics, stars → starfield, ...).
+
+The `--quality` dial controls render cost vs. polish:
+
+| Quality | Supersampling | Plate frames | Previz frames |
+| :--- | :--- | :--- | :--- |
+| `draft` | 1x | 12 | 6 |
+| `good` (default) | 2x | 16 | 8 |
+| `best` | 2x | 24 | 12 |
+
+Each VFX plate then gets a **finishing pass** (`vfx_forge.video_fx.finish`):
+the shot's post effect, the Resolve department's deterministic grade recipe
+(lift/gamma/gain/saturation), seeded film grain, and a gentle vignette. The
+deliverable `05_vfx/<shot>_post.gif` is a graded, finished image — not a raw
+plate.
+
+QC measures every finished plate's mid-frame luma mean/std and flags
+`too_dark`, `blown_out`, and `flat` shots in `09_qc/qc_report.json` so an
+agent can iterate without human eyes.
 
 ## "Blender only for AI agents"
 

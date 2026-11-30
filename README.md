@@ -105,10 +105,12 @@ Sharma, H. (2026). The Climate-Resilience Ledger: Reinterpreting the Indus Scrip
 `vfx_forge/` is a self-contained visual-effects toolkit designed to be operated by AI agents. It ships three backends (procedural shader scenes, motion graphics as Lottie/SVG/HTML, and video post-effects), an agent-facing CLI whose every command emits a JSON envelope, and an MCP server (`python -m vfx_forge.cli serve`) so MCP-capable agents can call it directly as tools. All effects are seeded and deterministic; parameters are discoverable via `vfx list` / `vfx info` / `vfx schema`.
 
 ```bash
-python -m vfx_forge.cli shader --effect fire --width 480 --height 480 --frames 24 --fps 12 --seed 7 --out fire.gif
+python -m vfx_forge.cli shader --effect fire --width 480 --height 480 --frames 24 --fps 12 --seed 7 --supersample 2 --out fire.gif
 python -m vfx_forge.cli motion --effect typewriter --text "Hello, World!" --format lottie --out intro.json
 python -m vfx_forge.cli video --input fire.gif --effect vhs --strength 1.2 --out fire_vhs.gif
 ```
+
+Renderer quality: 2x supersampling (`--supersample 2`), seeded anti-banding dither, and a one-call finishing pass (`video_fx.finish`) that composes post effect + color grade + film grain + vignette.
 
 Dependencies and full agent integration guide: [`vfx_forge/README.md`](vfx_forge/README.md). Tests: `python -m unittest tests.test_vfx_forge`.
 
@@ -120,7 +122,10 @@ Dependencies and full agent integration guide: [`vfx_forge/README.md`](vfx_forge
 ```bash
 python -m studio.cli roster --summary
 python -m studio.cli run --brief "A lighthouse keeper discovers an ocean of stars" --shots 4 --seed 7
+python -m studio.cli run --brief "A dragon awakens beneath a burning city" --shots 6 --seed 42 --quality best
 ```
+
+Productions run through a 9-beat narrative structure (varied effects per shot, keyword-matched hero effect) and a `--quality` dial (`draft`/`good`/`best`) that controls supersampling and frame counts. Every plate receives a finishing pass (grade + grain + vignette) and QC measures luma statistics per shot.
 
 See [`studio/README.md`](studio/README.md). Tests: `python -m unittest tests.test_studio tests.test_vfx_forge`.
 

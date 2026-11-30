@@ -34,6 +34,7 @@ def _build_parser():
     p_run.add_argument("--project-dir")
     p_run.add_argument("--width", type=int, default=480)
     p_run.add_argument("--height", type=int, default=270)
+    p_run.add_argument("--quality", choices=["draft", "good", "best"], default="good")
 
     p_bl = sub.add_parser("blender", help="Generate (and optionally run) a headless Blender scene script for one shot.")
     p_bl.add_argument("--shot-id", required=True)
@@ -81,7 +82,7 @@ def _run(argv=None):
         return {"ok": True, "command": "plan", "result": pipeline.plan(args.brief, args.shots, args.seed)}, 0
 
     if args.command == "run":
-        result = pipeline.run(args.brief, args.shots, args.seed, args.project_dir, args.width, args.height)
+        result = pipeline.run(args.brief, args.shots, args.seed, args.project_dir, args.width, args.height, args.quality)
         return {"ok": True, "command": "run", "result": result}, 0
 
     if args.command == "blender":

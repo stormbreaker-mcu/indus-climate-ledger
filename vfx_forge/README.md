@@ -41,9 +41,13 @@ python -m vfx_forge.cli list
 python -m vfx_forge.cli info --backend motion --effect orbit
 python -m vfx_forge.cli schema --backend shader
 
-# render a 2s fire loop
+# render a 2s fire loop at full quality (2x supersampling, dithered)
 python -m vfx_forge.cli shader --effect fire --width 480 --height 480 \
-    --frames 24 --fps 12 --seed 7 --out fire.gif
+    --frames 24 --fps 12 --seed 7 --supersample 2 --out fire.gif
+
+# fast draft without dithering
+python -m vfx_forge.cli shader --effect nebula --width 320 --height 180 \
+    --frames 12 --fps 8 --supersample 1 --no-dither --out draft.gif
 
 # motion graphics as Lottie (drop into any Lottie player)
 python -m vfx_forge.cli motion --effect typewriter --text "Hello, World!" \
@@ -51,6 +55,10 @@ python -m vfx_forge.cli motion --effect typewriter --text "Hello, World!" \
 
 # post-process an existing GIF
 python -m vfx_forge.cli video --input fire.gif --effect vhs --strength 1.2 --out fire_vhs.gif
+```
+
+The Python API mirrors this: `video_fx.finish(path, post_effect, recipe={...})`
+applies the post effect, a color grade, grain, and a vignette in one pass.
 ```
 
 ## MCP server
@@ -79,6 +87,24 @@ Example client config:
 
 Tools: `list_effects`, `describe_effect`, `render_shader`,
 `generate_motion`, `apply_video`. The server works with both `mcp` 1.x and 2.x.
+
+## Render quality
+
+- **Supersampling** (`supersample`, 1 or 2, default 1): at `2` every frame is
+  rendered at double resolution and downsampled with a Lanczos filter, which
+  removes aliasing on fine detail (stars, embers, caustic ridges).
+- **Dithering** (`dither`, default on): a seeded ±0.5/255 noise floor before
+  quantization eliminates gradient banding in smooth fields like nebulae and
+  tunnels. Dithering is seeded, so output stays deterministic.
+- **Tonal S-curve**: a gentle smoothstep blend lifts midtone contrast without
+  clipping highlights or crushing blacks.
+- Every effect is procedurally detailed (domain-warped fire with embers,
+  ridge-sharpened caustics, parallax starfields with a galaxy band, embedded
+  stars in nebulae, fog in tunnels, star backgrounds behind aurorae).
+- **`vfx video` finishing**: `finish()` composes a full look in one call —
+  post effect → CDL-style color grade (lift/gamma/gain/saturation) → seeded
+  film grain → gentle vignette. Agents get feature-film finishing semantics
+  with one tool call.
 
 ## Security & determinism notes
 

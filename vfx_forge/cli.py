@@ -60,6 +60,9 @@ def _add_shader_args(p):
     p.add_argument("--palette")
     p.add_argument("--intensity", type=float)
     p.add_argument("--density", type=float)
+    p.add_argument("--supersample", type=int, choices=[1, 2])
+    p.add_argument("--dither", dest="dither", action="store_true", default=None)
+    p.add_argument("--no-dither", dest="dither", action="store_false")
     p.add_argument("--out")
 
 
@@ -152,7 +155,8 @@ def _run(argv=None):
             "width": args.width, "height": args.height, "frames": args.frames,
             "fps": args.fps, "seed": args.seed, "speed": args.speed,
             "palette": args.palette, "intensity": args.intensity,
-            "density": args.density, "out": args.out,
+            "density": args.density, "supersample": args.supersample,
+            "dither": args.dither, "out": args.out,
         })
         params = validate_params("shader", args.effect, given)
         return {"ok": True, "command": "shader", "result": shader_backend.render(args.effect, **params)}, 0

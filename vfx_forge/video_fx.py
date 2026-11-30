@@ -220,6 +220,104 @@ def _default_out(effect, ext):
     return os.path.abspath(os.path.join("vfx_out", "%s_%s%s" % (effect, datetime.now().strftime("%Y%m%d_%H%M%S_%f"), ext)))
 
 
+def grade_frames(frames, recipe):
+    lift = np.asarray(recipe.get("lift", [0.0, 0.0, 0.0]), dtype=np.float64)
+    gamma = np.asarray(recipe.get("gamma", [1.0, 1.0, 1.0]), dtype=np.float64)
+    gain = np.asarray(recipe.get("gain", [1.0, 1.0, 1.0]), dtype=np.float64)
+    saturation = float(recipe.get("saturation", 1.0))
+    out = []
+    for f in frames:
+        rgb = (f if isinstance(f, np.ndarray) else np.asarray(f, dtype=np.uint8)).astype(np.float64) / 255.0
+        rgb = np.clip(lift + gain * rgb, 0.0, 1.0)
+        rgb = np.power(rgb, 1.0 / np.maximum(gamma, 1e-6))
+        luma = (0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2])[..., None]
+        rgb = np.clip(luma + (rgb - luma) * saturation, 0.0, 1.0)
+        out.append(_to_u8(rgb * 255.0))
+    return out
+
+
+def finish(input_path, post_effect, recipe=None, strength=1.0, seed=0, out=None, grain=0.18, vignette=0.22):
+    input_path = check_path(input_path, "input path")
+    frames, fps = load_frames(input_path)
+    if len(frames) > MAX_FRAMES:
+        frames = frames[:MAX_FRAMES]
+    arrs = [f if isinstance(f, np.ndarray) else np.asarray(f, dtype=np.uint8) for f in frames]
+    if arrs[0].shape[0] > MAX_SIDE or arrs[0].shape[1] > MAX_SIDE:
+        scale = MAX_SIDE / max(arrs[0].shape[0], arrs[0].shape[1])
+        new_size = (int(arrs[0].shape[1] * scale), int(arrs[0].shape[0] * scale))
+        arrs = [np.asarray(Image.fromarray(a).resize(new_size, Image.LANCZOS)) for a in arrs]
+    steps = []
+    if post_effect:
+        from .registry import EFFECTS
+        if post_effect not in EFFECTS["video"]:
+            raise ValueError("unknown video effect '%s'; expected one of %s" % (post_effect, ", ".join(sorted(EFFECTS["video"]))))
+        state = _EffectState()
+        arrs = [apply_effect(post_effect, a, i, float(strength), int(seed), state) for i, a in enumerate(arrs)]
+        steps.append("post:%s" % post_effect)
+    if recipe:
+        arrs = grade_frames(arrs, recipe)
+        steps.append("grade:%s" % recipe.get("look", "custom"))
+    if grain and grain > 0:
+        for i in range(len(arrs)):
+            rng = np.random.default_rng(seed * 31 + i * 7919 + 4241)
+            arrs[i] = _to_u8(arrs[i].astype(np.float64) + rng.normal(0, 9.0 * float(grain), arrs[i].shape))
+        steps.append("grain")
+    if vignette and vignette > 0:
+        h, w = arrs[0].shape[:2]
+        ys = np.linspace(-1, 1, h)[:, None]
+        xs = np.linspace(-1, 1, w)[None, :]
+        d = np.clip(np.sqrt(xs * xs + ys * ys) / np.sqrt(2.0), 0, 1)
+        mask = (1.0 - float(vignette) * 0.8 * d ** 2.2)[..., None]
+        arrs = [_to_u8(a.astype(np.float64) * mask) for a in arrs]
+        steps.append("vignette")
+    out_path, ext, frames_out = _save(arrs, fps, out, "finish")
+    return {
+        "backend": "video",
+        "effect": post_effect or "none",
+        "finish": steps,
+        "input": os.path.abspath(input_path),
+        "path": out_path,
+        "format": ext,
+        "frames": len(frames_out),
+        "fps": fps,
+        "bytes": _size(out_path, ext),
+        "ffmpeg": ffmpeg_available(),
+    }
+
+
+def _save(out_frames, fps, out, effect):
+    out = check_path(out, "output path")
+    if out:
+        out = os.path.abspath(out)
+        if out.endswith(os.sep) or os.path.isdir(out):
+            ext = "frames"
+        else:
+            ext = os.path.splitext(out)[1].lower().lstrip(".")
+            if ext not in ("gif", "mp4", "m4v", "mov", "webm", "png", "jpg", "jpeg"):
+                ext = "frames"
+    else:
+        ext = "gif"
+        out = _default_out(effect, ".gif")
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    if ext == "gif":
+        _encode_gif(out_frames, fps, out)
+    elif ext in ("mp4", "m4v", "mov", "webm"):
+        _encode_mp4(out_frames, fps, out)
+    elif ext in ("png", "jpg", "jpeg", "frames"):
+        os.makedirs(out, exist_ok=True)
+        for i, f in enumerate(out_frames):
+            Image.fromarray(f, mode="RGB").save(os.path.join(out, "frame_%04d.png" % i))
+    else:
+        raise ValueError("unsupported output extension '.%s'; use .gif, .mp4, or a directory for PNG frames" % ext)
+    return out, ext, out_frames
+
+
+def _size(out, ext):
+    if ext in ("png", "jpg", "jpeg", "frames"):
+        return sum(os.path.getsize(os.path.join(out, n)) for n in os.listdir(out))
+    return os.path.getsize(out)
+
+
 def apply(input_path, effect, strength=1.0, seed=0, out=None):
     from .registry import EFFECTS
     input_path = check_path(input_path, "input path")
@@ -235,40 +333,16 @@ def apply(input_path, effect, strength=1.0, seed=0, out=None):
         arrs = [np.asarray(Image.fromarray(a).resize(new_size, Image.LANCZOS)) for a in arrs]
     state = _EffectState()
     out_frames = [apply_effect(effect, a, i, float(strength), int(seed), state) for i, a in enumerate(arrs)]
-
-    out = check_path(out, "output path")
-    if out:
-        out = os.path.abspath(out)
-        if out.endswith(os.sep) or os.path.isdir(out):
-            ext = "frames"
-        else:
-            ext = os.path.splitext(out)[1].lower().lstrip(".")
-            if ext not in ("gif", "mp4", "m4v", "mov", "webm", "png", "jpg", "jpeg"):
-                ext = "frames"
-    else:
-        ext = "gif"
-        out = _default_out(effect, ".gif")
-    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-
-    if ext == "gif":
-        _encode_gif(out_frames, fps, out)
-    elif ext in ("mp4", "m4v", "mov", "webm"):
-        _encode_mp4(out_frames, fps, out)
-    elif ext in ("png", "jpg", "jpeg", "frames"):
-        os.makedirs(out, exist_ok=True)
-        for i, f in enumerate(out_frames):
-            Image.fromarray(f, mode="RGB").save(os.path.join(out, "frame_%04d.png" % i))
-    else:
-        raise ValueError("unsupported output extension '.%s'; use .gif, .mp4, or a directory for PNG frames" % ext)
+    out_path, ext, out_frames = _save(out_frames, fps, out, effect)
 
     return {
         "backend": "video",
         "effect": effect,
         "input": os.path.abspath(input_path),
-        "path": out if ext != "frames" else os.path.abspath(out),
+        "path": out_path,
         "format": ext,
         "frames": len(out_frames),
         "fps": fps,
-        "bytes": sum(os.path.getsize(os.path.join(out, n)) for n in os.listdir(out)) if ext in ("png", "jpg", "jpeg", "frames") else os.path.getsize(out),
+        "bytes": _size(out_path, ext),
         "ffmpeg": ffmpeg_available(),
     }
