@@ -225,13 +225,15 @@ def grade_frames(frames, recipe):
     gamma = np.asarray(recipe.get("gamma", [1.0, 1.0, 1.0]), dtype=np.float64)
     gain = np.asarray(recipe.get("gain", [1.0, 1.0, 1.0]), dtype=np.float64)
     saturation = float(recipe.get("saturation", 1.0))
+    blend = float(recipe.get("strength", 1.0))
     out = []
     for f in frames:
-        rgb = (f if isinstance(f, np.ndarray) else np.asarray(f, dtype=np.uint8)).astype(np.float64) / 255.0
-        rgb = np.clip(lift + gain * rgb, 0.0, 1.0)
+        original = (f if isinstance(f, np.ndarray) else np.asarray(f, dtype=np.uint8)).astype(np.float64) / 255.0
+        rgb = np.clip(lift + gain * original, 0.0, 1.0)
         rgb = np.power(rgb, 1.0 / np.maximum(gamma, 1e-6))
         luma = (0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2])[..., None]
         rgb = np.clip(luma + (rgb - luma) * saturation, 0.0, 1.0)
+        rgb = original * (1.0 - blend) + rgb * blend
         out.append(_to_u8(rgb * 255.0))
     return out
 

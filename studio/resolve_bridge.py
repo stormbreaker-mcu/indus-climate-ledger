@@ -63,14 +63,27 @@ def build_timeline(shots, title, fps=FPS):
     }
 
 
+LOOK_FOR_EFFECT = {
+    "fire": "warm_ember",
+    "caustics": "cool_teal",
+    "starfield": "cool_teal",
+    "nebula": "night_neon",
+    "tunnel": "night_neon",
+    "aurora": "emerald_night",
+    "plasma": "night_neon",
+}
+
+
 def grade_recipe(shot, seed=0):
     rng = random.Random(seed + zlib.crc32(shot["shot_id"].encode("utf-8")) % 1000)
-    look = rng.choice(["cool_teal", "warm_ember", "bleach_bypass", "night_neon"])
+    look = LOOK_FOR_EFFECT.get(shot.get("vfx_effect")) or rng.choice(
+        ["cool_teal", "warm_ember", "bleach_bypass", "night_neon"])
     presets = {
         "cool_teal": {"lift": [-0.02, 0.01, 0.04], "gamma": [0.95, 1.0, 1.05], "gain": [0.9, 1.0, 1.1], "saturation": 0.9},
         "warm_ember": {"lift": [0.04, 0.01, -0.02], "gamma": [1.05, 0.98, 0.92], "gain": [1.1, 1.0, 0.85], "saturation": 1.1},
         "bleach_bypass": {"lift": [0.01, 0.01, 0.01], "gamma": [0.9, 0.9, 0.9], "gain": [1.15, 1.15, 1.15], "saturation": 0.55},
         "night_neon": {"lift": [-0.03, 0.0, 0.05], "gamma": [0.9, 0.95, 1.1], "gain": [0.85, 0.95, 1.2], "saturation": 1.25},
+        "emerald_night": {"lift": [0.0, 0.0, 0.01], "gamma": [1.0, 0.97, 1.05], "gain": [0.85, 1.05, 1.0], "saturation": 1.1},
     }
     return {"shot_id": shot["shot_id"], "look": look, **presets[look]}
 

@@ -67,6 +67,7 @@ LOOK_LIGHTING = {
     "warm_ember": "hard amber key, warm practicals, deep warm bounce",
     "bleach_bypass": "overexposed sun, crushed blacks, silver highlights",
     "night_neon": "practical neon rim light, deep shadow, magenta spill",
+    "emerald_night": "emerald key light, cool green atmosphere, soft fill",
 }
 
 QUALITY = {
@@ -353,7 +354,7 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270, qu
             palette=SHADER_PALETTES.get(shot["vfx_effect"]),
             supersample=q["supersample"], intensity=shot["intensity"],
             out=os.path.join(project_dir, "05_vfx", "%s_%s.gif" % (shot["shot_id"], shot["vfx_effect"])))
-        recipe = resolve_bridge.grade_recipe(shot, seed)
+        recipe = dict(resolve_bridge.grade_recipe(shot, seed), strength=0.85)
         post = video_fx.finish(
             plate["path"], shot["post_effect"], recipe=recipe, strength=1.0,
             seed=shot["seed"], grain=0.18, vignette=0.22,

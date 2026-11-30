@@ -157,6 +157,13 @@ class TestResolveBridge(unittest.TestCase):
         shot = {"shot_id": "shot_009"}
         self.assertEqual(resolve_bridge.grade_recipe(shot, 3), resolve_bridge.grade_recipe(shot, 3))
 
+    def test_grade_look_matches_effect_palette(self):
+        mapping = {"fire": "warm_ember", "aurora": "emerald_night",
+                   "caustics": "cool_teal", "nebula": "night_neon"}
+        for effect, look in mapping.items():
+            recipe = resolve_bridge.grade_recipe({"shot_id": "shot_001", "vfx_effect": effect}, 0)
+            self.assertEqual(recipe["look"], look, effect)
+
     def test_write_artifacts(self):
         shots = [{"shot_id": "shot_001", "description": "d", "duration_s": 2.0, "vfx_effect": "plasma"}]
         project = tempfile.mkdtemp()
@@ -217,6 +224,20 @@ class TestPipeline(unittest.TestCase):
     def test_unknown_quality_rejected(self):
         with self.assertRaises(ValueError):
             pipeline.run("x", shot_count=1, seed=1, project_dir=tempfile.mkdtemp(), quality="ultra")
+
+    def test_grade_blend_preserves_effect_identity(self):
+        import numpy as np
+        from vfx_forge import video_fx
+        green = np.zeros((4, 4, 3), dtype=np.uint8)
+        green[..., 1] = 200
+        graded = video_fx.grade_frames([green], {
+            "look": "emerald_night", "lift": [0.0, 0.0, 0.01],
+            "gamma": [1.0, 0.97, 1.05], "gain": [0.85, 1.05, 1.0],
+            "saturation": 1.1, "strength": 0.85})
+        g = graded[0][..., 1].astype(int)
+        r = graded[0][..., 0].astype(int)
+        b = graded[0][..., 2].astype(int)
+        self.assertTrue(((g > r) & (g > b)).all())
 
     def test_run_end_to_end(self):
         r = pipeline.run("A lighthouse keeper discovers an ocean of stars",
