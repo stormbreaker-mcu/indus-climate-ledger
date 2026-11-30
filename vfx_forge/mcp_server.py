@@ -3,17 +3,17 @@
 Run with: python -m vfx_forge.cli serve   (or: python -m vfx_forge.mcp_server)
 
 Requires the `mcp` package (see vfx_forge/requirements.txt). Tools return
-JSON strings identical in shape to the CLI envelope.
+JSON strings identical in shape to the CLI envelope. `register` is also used
+by studio.mcp_server to combine VFX Forge tools with the studio tools.
 """
 
 import json
 import sys
 
-from . import __version__
 from . import motion as motion_backend
+from . import registry as _registry
 from . import shaders as shader_backend
 from . import video_fx as video_backend
-from . import registry as _registry
 from .registry import filter_known, validate_params
 
 
@@ -32,7 +32,7 @@ def _tool(fn):
         return _envelope_error(exc)
 
 
-def _load_server_class():
+def load_server_class():
     try:
         from mcp.server.mcpserver import MCPServer
         return MCPServer
@@ -48,15 +48,7 @@ def _load_server_class():
         raise
 
 
-def build_server():
-    server_cls = _load_server_class()
-
-    mcp = server_cls("vfx-forge", instructions=(
-        "VFX Forge: generate visual effects. Start with list_effects() to discover "
-        "the catalog, describe_effect() for parameter contracts, then call "
-        "render_shader / generate_motion / apply_video. All file outputs are written "
-        "to disk and their absolute paths are returned in the result."))
-
+def register(mcp):
     @mcp.tool()
     def list_effects(backend: str = "") -> str:
         """List every available VFX effect grouped by backend (shader, motion, video). Optionally filter by backend."""
@@ -115,9 +107,18 @@ def build_server():
     return mcp
 
 
+def build_server():
+    server_cls = load_server_class()
+    mcp = server_cls("vfx-forge", instructions=(
+        "VFX Forge: generate visual effects. Start with list_effects() to discover "
+        "the catalog, describe_effect() for parameter contracts, then call "
+        "render_shader / generate_motion / apply_video. All file outputs are written "
+        "to disk and their absolute paths are returned in the result."))
+    return register(mcp)
+
+
 def serve():
-    mcp = build_server()
-    mcp.run()
+    build_server().run()
 
 
 if __name__ == "__main__":

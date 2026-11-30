@@ -149,7 +149,7 @@ def apply_effect(name, frame_u8, index, strength, seed, state):
         out[..., 2] = np.roll(out[..., 2], -off, axis=1)
         wob = int(round(3 * strength * np.sin(index * 0.7)))
         out = np.roll(out, wob, axis=0)
-        scan = (np.arange(out.shape[0]) % 3 == 0)[..., None]
+        scan = (np.arange(out.shape[0]) % 3 == 0)[:, None, None]
         out = np.where(scan, out * 0.7, out)
         out = out + rng.normal(0, 9 * strength, out.shape)
         return _to_u8(out)

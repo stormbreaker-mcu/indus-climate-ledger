@@ -113,4 +113,16 @@ python -m vfx_forge.cli video --input fire.gif --effect vhs --strength 1.2 --out
 Dependencies and full agent integration guide: [`vfx_forge/README.md`](vfx_forge/README.md). Tests: `python -m unittest tests.test_vfx_forge`.
 
 ---
+## 8. AI Production Studio — 50 AI agents running the whole show
+
+`studio/` turns the toolkit into a full virtual production studio: a roster of **50 AI agents** across six departments (Executive, Story & Design, 3D, VFX, Editorial & Post, Technical Operations), an agent-only **Blender bridge** (deterministic headless `bpy` scripts, executed automatically when Blender is installed), an agent-only **DaVinci Resolve bridge** (EDL timelines, grade recipes, render presets), and a pipeline that decomposes any brief into tasks and assigns them to qualified agents. One MCP server (`python -m studio.cli serve`) exposes the entire studio plus all VFX Forge tools — 11 tools over a single connection.
+
+```bash
+python -m studio.cli roster --summary
+python -m studio.cli run --brief "A lighthouse keeper discovers an ocean of stars" --shots 4 --seed 7
+```
+
+See [`studio/README.md`](studio/README.md). Tests: `python -m unittest tests.test_studio tests.test_vfx_forge`.
+
+---
 **Contact:** Harshit Sharma — harshit28102@gmail.com
