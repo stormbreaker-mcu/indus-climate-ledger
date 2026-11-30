@@ -13,6 +13,7 @@ from datetime import datetime
 import numpy as np
 from PIL import Image, ImageFilter
 
+from .paths import check_path
 from .registry import ffmpeg_available
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".avi", ".mkv", ".m4v"}
@@ -221,6 +222,7 @@ def _default_out(effect, ext):
 
 def apply(input_path, effect, strength=1.0, seed=0, out=None):
     from .registry import EFFECTS
+    input_path = check_path(input_path, "input path")
     if effect not in EFFECTS["video"]:
         raise ValueError("unknown video effect '%s'; expected one of %s" % (effect, ", ".join(sorted(EFFECTS["video"]))))
     frames, fps = load_frames(input_path)
@@ -234,6 +236,7 @@ def apply(input_path, effect, strength=1.0, seed=0, out=None):
     state = _EffectState()
     out_frames = [apply_effect(effect, a, i, float(strength), int(seed), state) for i, a in enumerate(arrs)]
 
+    out = check_path(out, "output path")
     if out:
         out = os.path.abspath(out)
         if out.endswith(os.sep) or os.path.isdir(out):

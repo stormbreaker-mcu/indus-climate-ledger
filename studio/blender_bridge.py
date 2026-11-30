@@ -35,7 +35,10 @@ import math
 
 shot_id = {shot_id!r}
 SCENE = bpy.context.scene
-SCENE.render.engine = 'BLENDER_EEVEE_NEXT' if hasattr(bpy.types, 'RenderEngine') else 'BLENDER_EEVEE'
+try:
+    SCENE.render.engine = 'BLENDER_EEVEE_NEXT'
+except TypeError:
+    SCENE.render.engine = 'BLENDER_EEVEE'
 SCENE.render.resolution_x = {width}
 SCENE.render.resolution_y = {height}
 SCENE.render.fps = {fps}

@@ -15,6 +15,7 @@ from datetime import datetime
 import numpy as np
 from PIL import Image
 
+from .paths import check_path
 from .registry import LIMITS, PALETTES, ffmpeg_available
 
 MAX_SIDE = LIMITS["width"][1]
@@ -115,13 +116,16 @@ def _starfield(xs, ys, t, seed, params):
     depth = rng.uniform(0.3, 1.0, n_stars)
     phase = rng.uniform(0.0, 2.0 * np.pi, n_stars)
     size = rng.uniform(0.0008, 0.004, n_stars)
-    dx = xs[..., None] - sx[None, None, :]
-    dy = ys[..., None] - sy[None, None, :]
-    d2 = dx * dx + dy * dy
-    for i in range(n_stars):
-        tw = 0.55 + 0.45 * np.sin(t * (1.0 + depth[i]) + phase[i])
-        glow = np.exp(-d2[..., i] / (size[i] * depth[i] ** 2)) * tw * depth[i]
-        sky = np.maximum(sky, glow)
+    chunk = 32
+    for start in range(0, n_stars, chunk):
+        end = min(start + chunk, n_stars)
+        dx = xs[..., None] - sx[None, None, start:end]
+        dy = ys[..., None] - sy[None, None, start:end]
+        d2 = dx * dx + dy * dy
+        denom = size[None, None, start:end] * depth[None, None, start:end] ** 2
+        tw = 0.55 + 0.45 * np.sin(t * (1.0 + depth[None, None, start:end]) + phase[None, None, start:end])
+        glow = np.exp(-d2 / denom) * tw * depth[None, None, start:end]
+        sky = np.maximum(sky, glow.max(axis=2))
     return _clamp01(sky)
 
 
@@ -260,7 +264,7 @@ def render(effect, **kwargs):
         kwargs.get("speed", 1.0),
         {k: v for k, v in kwargs.items() if k in ("intensity", "density")},
     )
-    out = kwargs.get("out")
+    out = check_path(kwargs.get("out"), "output path")
     ext = None
     if out:
         out = os.path.abspath(out)

@@ -100,6 +100,18 @@ Client config:
 }
 ```
 
+## Security & determinism notes
+
+- **Path containment.** `VFX_FORGE_WORKSPACE=/some/dir` confines all bridge and
+  pipeline file I/O to that tree (applies to every MCP tool as well).
+- **Task status honesty.** 3D tasks are marked `rendered` only when a headless
+  Blender render actually executed; otherwise `scripted`, and the QC report
+  lists this under `warnings`. Check `qc.rendered_3d` / `qc.scripted_3d`.
+- **Determinism.** Effects, plans, grade recipes, and cue sheets are fully
+  seed-deterministic across processes (stable CRC32 hashing, no salted
+  `hash()`). The default project folder is `<slug>_seed<seed>`; the manifest's
+  `created` field is the only wall-clock value.
+
 ## Tests
 
 ```bash

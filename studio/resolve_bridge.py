@@ -7,6 +7,7 @@ normal machine it emits files ready for import, so an agent never needs the GUI.
 """
 
 import random
+import zlib
 
 FPS = 24
 
@@ -63,7 +64,7 @@ def build_timeline(shots, title, fps=FPS):
 
 
 def grade_recipe(shot, seed=0):
-    rng = random.Random(seed + hash(shot["shot_id"]) % 1000)
+    rng = random.Random(seed + zlib.crc32(shot["shot_id"].encode("utf-8")) % 1000)
     look = rng.choice(["cool_teal", "warm_ember", "bleach_bypass", "night_neon"])
     presets = {
         "cool_teal": {"lift": [-0.02, 0.01, 0.04], "gamma": [0.95, 1.0, 1.05], "gain": [0.9, 1.0, 1.1], "saturation": 0.9},

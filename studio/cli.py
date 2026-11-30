@@ -96,7 +96,7 @@ def _run(argv=None):
         import os
         shots = json.loads(args.shots_json)
         for i, s in enumerate(shots):
-            s.setdefault("vfx_effect", pipeline._pick_effect(s.get("description", ""), i))
+            s.setdefault("vfx_effect", pipeline.pick_effect(s.get("description", ""), i))
         os.makedirs(args.project_dir, exist_ok=True)
         result = resolve_bridge.write_artifacts(shots, args.title, args.project_dir, seed=args.seed)
         return {"ok": True, "command": "resolve", "result": result}, 0

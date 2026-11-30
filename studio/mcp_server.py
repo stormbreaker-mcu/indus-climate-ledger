@@ -71,8 +71,8 @@ def register(mcp):
         """Build a DaVinci Resolve-ready timeline for a JSON list of shots [{shot_id, description, duration_s, vfx_effect}]: writes master.edl, timeline.json, grade recipes, and a render preset."""
         def call():
             parsed = json.loads(shots)
-            for s in parsed:
-                s.setdefault("vfx_effect", pipeline._pick_effect(s.get("description", ""), parsed.index(s)))
+            for i, s in enumerate(parsed):
+                s.setdefault("vfx_effect", pipeline.pick_effect(s.get("description", ""), i))
             directory = project_dir or "."
             import os
             os.makedirs(directory, exist_ok=True)

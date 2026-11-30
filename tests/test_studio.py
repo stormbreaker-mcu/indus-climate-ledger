@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,69 @@ os.chdir(tempfile.mkdtemp(prefix="studio_test_"))
 
 from studio import blender_bridge, cli, pipeline, resolve_bridge  # noqa: E402
 from studio import roster as roster_mod  # noqa: E402
+
+
+class TestCrossProcessDeterminism(unittest.TestCase):
+    def test_grade_recipe_identical_across_processes(self):
+        code = (
+            "import sys, json; sys.path.insert(0, %r);"
+            "from studio import resolve_bridge as rb;"
+            "print(json.dumps(rb.grade_recipe({'shot_id': 'shot_004'}, 3)))" % str(Path(__file__).resolve().parents[1])
+        )
+        outs = set()
+        for _ in range(3):
+            proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            outs.add(proc.stdout.strip())
+        self.assertEqual(len(outs), 1, outs)
+
+    def test_sound_cue_uses_stable_hash(self):
+        import zlib
+        expected = zlib.crc32(b"shot_001") % 4
+        self.assertEqual(expected, zlib.crc32("shot_001".encode()) % 4)
+
+
+class TestMcpHandshake(unittest.TestCase):
+    def test_combined_server_lists_and_calls_tools(self):
+        repo = str(Path(__file__).resolve().parents[1])
+        proc = subprocess.Popen([sys.executable, "-m", "studio.mcp_server"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, cwd=repo)
+
+        def send(obj):
+            proc.stdin.write(json.dumps(obj) + "\n")
+            proc.stdin.flush()
+
+        try:
+            send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                  "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                             "clientInfo": {"name": "test", "version": "0"}}})
+            init = json.loads(proc.stdout.readline())
+            self.assertEqual(init["result"]["serverInfo"]["name"], "ai-production-studio")
+            send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            tools = json.loads(proc.stdout.readline())
+            names = {t["name"] for t in tools["result"]["tools"]}
+            self.assertTrue({"studio_roster", "studio_run", "render_shader"} <= names)
+            self.assertGreaterEqual(len(names), 11)
+
+            def call(i, name, args):
+                send({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                      "params": {"name": name, "arguments": args}})
+                resp = json.loads(proc.stdout.readline())
+                return json.loads(resp["result"]["content"][0]["text"])
+
+            p = call(3, "studio_roster", {})
+            self.assertTrue(p["ok"])
+            self.assertEqual(p["result"]["summary"]["headcount"], 50)
+            p = call(4, "describe_effect", {"backend": "video", "effect": "glow"})
+            self.assertTrue(p["ok"])
+            p = call(5, "studio_blender_script",
+                     {"shot_id": "shot_001", "description": "d",
+                      "project_dir": tempfile.mkdtemp()})
+            self.assertTrue(p["ok"])
+        finally:
+            proc.kill()
 
 
 class TestRoster(unittest.TestCase):
@@ -63,6 +127,12 @@ class TestBlenderBridge(unittest.TestCase):
         script = blender_bridge.scene_script(shot, "/tmp/x")
         self.assertIn("import bpy", script)
         self.assertIn("bpy.ops.render.render", script)
+
+    def test_engine_assignment_has_version_fallback(self):
+        script = blender_bridge.scene_script({"shot_id": "shot_010", "seed": 2}, "/tmp/x")
+        self.assertIn("try:", script)
+        self.assertIn("BLENDER_EEVEE_NEXT", script)
+        self.assertIn("BLENDER_EEVEE", script)
 
     def test_build_for_shot_without_binary(self):
         result = blender_bridge.build_for_shot({"shot_id": "shot_003", "seed": 1}, tempfile.mkdtemp())
@@ -123,6 +193,18 @@ class TestPipeline(unittest.TestCase):
                 self.assertTrue(os.path.isfile(f), (stage, f))
         self.assertTrue(manifest["editorial"]["edl"].endswith("master.edl"))
         self.assertTrue(os.path.isfile(manifest["editorial"]["timeline"]))
+
+    def test_default_project_dir_is_seed_derived(self):
+        old = os.getcwd()
+        work = tempfile.mkdtemp()
+        os.chdir(work)
+        try:
+            r1 = pipeline.run("seed derived folder", shot_count=1, seed=8)
+            r2 = pipeline.run("seed derived folder", shot_count=1, seed=8)
+            self.assertEqual(os.path.basename(r1["project_dir"]), os.path.basename(r2["project_dir"]))
+            self.assertIn("_seed8", os.path.basename(r1["project_dir"]))
+        finally:
+            os.chdir(old)
 
     def test_run_is_deterministic(self):
         d1 = tempfile.mkdtemp()

@@ -80,6 +80,15 @@ Example client config:
 Tools: `list_effects`, `describe_effect`, `render_shader`,
 `generate_motion`, `apply_video`. The server works with both `mcp` 1.x and 2.x.
 
+## Security & determinism notes
+
+- **Path containment.** Set `VFX_FORGE_WORKSPACE=/some/dir` to confine every
+  input and output path of the CLI and MCP tools to that directory tree.
+  Unset, paths are unrestricted — appropriate for local, trusted runs only.
+- **Determinism.** Rendered artifacts are byte-identical for identical
+  parameters and seed. Default output *filenames* are timestamped; pass `--out`
+  for fully reproducible file locations.
+
 ## Dependencies
 
 - Core (CLI + shader + motion + video): `numpy`, `pillow` (see

@@ -9,6 +9,7 @@ import os
 import random
 from datetime import datetime
 
+from .paths import check_path
 from .registry import LIMITS
 
 EASING_IN = {"i": {"x": [0.5], "y": [1]}, "o": {"x": [0.5], "y": [0]}}
@@ -286,6 +287,53 @@ def build_html(effect, w, h, duration_ms, color, background, count, seed, extra)
             "</head><body>%s</body></html>") % (effect, background, svg)
 
 
+KNOWN_LAYER_TYPES = {4: "shape", 5: "text"}
+KNOWN_SHAPE_ITEMS = {"el", "rc", "fl", "tr", "st", "sh", "gr"}
+
+
+def validate_lottie(data):
+    if not isinstance(data, dict):
+        raise ValueError("lottie root must be an object")
+    for key in ("v", "fr", "ip", "op", "w", "h", "layers"):
+        if key not in data:
+            raise ValueError("lottie root missing key '%s'" % key)
+    if not isinstance(data["fr"], int) or data["fr"] <= 0:
+        raise ValueError("lottie 'fr' must be a positive integer")
+    if not (0 <= data["ip"] < data["op"]):
+        raise ValueError("lottie requires 0 <= ip < op")
+    if data["w"] <= 0 or data["h"] <= 0:
+        raise ValueError("lottie 'w' and 'h' must be positive")
+    if not data["layers"]:
+        raise ValueError("lottie has no layers")
+    for layer in data["layers"]:
+        if layer.get("ty") not in KNOWN_LAYER_TYPES:
+            raise ValueError("layer '%s' has unsupported ty=%r" % (layer.get("nm"), layer.get("ty")))
+        ks = layer.get("ks", {})
+        for prop in ("o", "r", "p", "a", "s"):
+            if prop not in ks:
+                raise ValueError("layer '%s' transform missing '%s'" % (layer.get("nm"), prop))
+        for prop in ("ip", "op"):
+            if prop not in layer:
+                raise ValueError("layer '%s' missing '%s'" % (layer.get("nm"), prop))
+        if layer["ip"] >= layer["op"]:
+            raise ValueError("layer '%s' has ip >= op" % layer.get("nm"))
+        for shape in layer.get("shapes", []):
+            for item in shape.get("it", []):
+                if item.get("ty") not in KNOWN_SHAPE_ITEMS:
+                    raise ValueError("layer '%s' has unknown shape item ty=%r" % (layer.get("nm"), item.get("ty")))
+        transform_props = {"o": 1, "r": 1, "p": 1, "s": 1}
+        for prop in transform_props:
+            k = ks[prop]
+            if k.get("a") == 1:
+                frames = k.get("k", [])
+                if len(frames) < 2:
+                    raise ValueError("layer '%s' animated property '%s' needs >= 2 keyframes" % (layer.get("nm"), prop))
+                for kf in frames:
+                    if "t" not in kf or "s" not in kf:
+                        raise ValueError("layer '%s' property '%s' has malformed keyframe" % (layer.get("nm"), prop))
+    return True
+
+
 def _default_out(effect, ext):
     os.makedirs("vfx_out", exist_ok=True)
     return os.path.abspath(os.path.join("vfx_out", "%s_%s.%s" % (effect, datetime.now().strftime("%Y%m%d_%H%M%S_%f"), ext)))
@@ -312,7 +360,9 @@ def generate(effect, **kwargs):
     else:
         data = None
         payload = build_svg(effect, w, h, duration_ms, color, background, count, seed, extra) if fmt == "svg" else build_html(effect, w, h, duration_ms, color, background, count, seed, extra)
-    out = kwargs.get("out")
+    if fmt == "lottie":
+        validate_lottie(data)
+    out = check_path(kwargs.get("out"), "output path")
     ext = {"lottie": "json", "svg": "svg", "html": "html"}[fmt]
     if out:
         out = os.path.abspath(out)

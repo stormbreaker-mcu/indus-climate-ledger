@@ -154,6 +154,60 @@ class TestVideoBackend(unittest.TestCase):
             video_fx.apply(fake, "glow")
 
 
+class TestPathContainment(unittest.TestCase):
+    def setUp(self):
+        self.old = os.environ.get("VFX_FORGE_WORKSPACE")
+        self.ws = tempfile.mkdtemp()
+        os.environ["VFX_FORGE_WORKSPACE"] = self.ws
+
+    def tearDown(self):
+        if self.old is None:
+            os.environ.pop("VFX_FORGE_WORKSPACE", None)
+        else:
+            os.environ["VFX_FORGE_WORKSPACE"] = self.old
+
+    def test_shader_out_confined(self):
+        with self.assertRaises(ValueError):
+            shaders.render("plasma", width=16, height=16, frames=1, out="/etc/passwd_evil.png")
+
+    def test_video_input_confined(self):
+        with self.assertRaises(ValueError):
+            video_fx.apply("/etc/hosts", "glow")
+
+    def test_within_workspace_allowed(self):
+        out = os.path.join(self.ws, "ok.png")
+        result = shaders.render("plasma", width=16, height=16, frames=1, out=out)
+        self.assertTrue(os.path.isfile(result["path"]))
+
+    def test_unset_disables_containment(self):
+        os.environ.pop("VFX_FORGE_WORKSPACE")
+        result = shaders.render("plasma", width=16, height=16, frames=1, out="anywhere.png")
+        self.assertTrue(os.path.isfile(result["path"]))
+
+
+class TestLottieValidation(unittest.TestCase):
+    def test_all_effects_pass_validation(self):
+        for effect in registry.EFFECTS["motion"]:
+            result = motion.generate(effect, width=64, height=64, duration_ms=400, fps=10, count=3)
+            data = json.load(open(result["path"]))
+            self.assertTrue(motion.validate_lottie(data), effect)
+
+    def test_corrupted_animation_rejected(self):
+        with self.assertRaises(ValueError):
+            motion.validate_lottie({"v": "5.7.4", "fr": 30, "ip": 0, "op": 10,
+                                    "w": 64, "h": 64, "layers": []})
+
+    def test_bad_keyframe_rejected(self):
+        bad = {"v": "5.7.4", "fr": 30, "ip": 0, "op": 10, "w": 64, "h": 64, "layers": [{
+            "ty": 4, "nm": "x", "ip": 0, "op": 10,
+            "ks": {"o": {"a": 0, "k": 100}, "r": {"a": 0, "k": 0},
+                   "p": {"a": 1, "k": [{"t": 0}]}, "a": {"a": 0, "k": [0, 0, 0]},
+                   "s": {"a": 0, "k": [100, 100, 100]}},
+            "shapes": []}]}
+        with self.assertRaises(ValueError):
+            motion.validate_lottie(bad)
+
+
 class TestCli(unittest.TestCase):
     def test_list_is_json_envelope(self):
         payload, code = cli.run(["list"])

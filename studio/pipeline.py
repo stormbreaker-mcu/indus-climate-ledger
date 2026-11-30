@@ -10,6 +10,7 @@ import json
 import os
 import random
 import re
+import zlib
 from datetime import datetime
 
 from . import blender_bridge, resolve_bridge
@@ -41,7 +42,7 @@ def slugify(text):
     return slug[:48] or "production"
 
 
-def _pick_effect(description, index=0):
+def pick_effect(description, index=0):
     lowered = description.lower()
     for pattern, effect in KEYWORD_EFFECTS:
         if re.search(pattern, lowered):
@@ -66,7 +67,7 @@ def build_shot_list(brief, shot_count, seed):
             "beat": beat,
             "description": description,
             "duration_s": round(rng.uniform(1.5, 4.0), 2),
-            "vfx_effect": _pick_effect(beat + " " + brief, i),
+            "vfx_effect": pick_effect(beat + " " + brief, i),
             "motion_effect": MOTION_EFFECTS[i % len(MOTION_EFFECTS)],
             "post_effect": VIDEO_POST[i % len(VIDEO_POST)],
             "seed": seed + i * 101,
@@ -176,23 +177,31 @@ def _sound_cue(brief, shots, seed):
         cues.append({
             "shot_id": s["shot_id"],
             "ambience": rng.choice(["low rumble", "airy hum", "city distant", "wind"]),
-            "sfx": ["whoosh", "impact", "shimmer", "sub-drop"][hash(s["shot_id"]) % 4],
+            "sfx": ["whoosh", "impact", "shimmer", "sub-drop"][zlib.crc32(s["shot_id"].encode("utf-8")) % 4],
             "music": rng.choice(["strings swell", "synth pulse", "silence", "percussion build"]),
         })
     return {"title": brief, "mix_bus": "5.1", "cues": cues}
 
 
-def _qc_report(brief, shots, artifacts):
+def _qc_report(brief, shots, artifacts, render_states=None):
     checks = []
     for stage, files in artifacts.items():
         for f in files:
             checks.append({"artifact": os.path.basename(f), "exists": os.path.isfile(f), "stage": stage})
     failed = [c for c in checks if not c["exists"]]
+    render_states = render_states or {}
+    scripted = [sid for sid, rendered in render_states.items() if not rendered]
+    warnings = []
+    if scripted:
+        warnings.append("3D renders not executed (Blender binary unavailable): %s" % ", ".join(sorted(scripted)))
     return {
         "title": brief,
         "checks": len(checks),
         "failed": len(failed),
         "status": "PASS" if not failed else "FAIL",
+        "warnings": warnings,
+        "rendered_3d": sum(1 for r in render_states.values() if r),
+        "scripted_3d": len(scripted),
         "details": checks,
         "reviewed_by": ["AGT-005", "AGT-044", "AGT-045"],
     }
@@ -207,7 +216,7 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270):
     if project_dir:
         project_dir = os.path.abspath(project_dir)
     else:
-        project_dir = os.path.abspath(os.path.join("studio_projects", "%s_%s" % (slugify(brief), datetime.now().strftime("%Y%m%d_%H%M%S"))))
+        project_dir = os.path.abspath(os.path.join("studio_projects", "%s_seed%d" % (slugify(brief), seed)))
     os.makedirs(project_dir, exist_ok=True)
 
     artifacts = {}
@@ -243,9 +252,13 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270):
         artifacts["vfx"] += [plate["path"], post["path"]]
 
     artifacts["worldbuild"] = []
+    render_states = {}
     for shot in shots:
-        scene = blender_bridge.build_for_shot(shot, project_dir, width=1280, height=720)
+        scene = blender_bridge.build_for_shot(
+            shot, project_dir, width=1280, height=720,
+            execute=blender_bridge.blender_binary() is not None)
         artifacts["worldbuild"].append(scene["script"])
+        render_states[shot["shot_id"]] = bool(scene.get("render", {}).get("rendered"))
 
     editorial = resolve_bridge.write_artifacts(shots, title, project_dir, seed=seed)
     artifacts["edit"] = [editorial["edl"], editorial["timeline"]]
@@ -254,7 +267,8 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270):
     cue_path = _write(os.path.join(project_dir, "08_sound", "cue_sheet.json"), json.dumps(_sound_cue(brief, shots, seed), indent=2))
     artifacts["sound"] = [cue_path]
 
-    qc_path = _write(os.path.join(project_dir, "09_qc", "qc_report.json"), json.dumps(_qc_report(brief, shots, artifacts), indent=2))
+    qc_path = _write(os.path.join(project_dir, "09_qc", "qc_report.json"),
+                     json.dumps(_qc_report(brief, shots, artifacts, render_states), indent=2))
     artifacts["qc"] = [qc_path]
 
     preset_path = _write(os.path.join(project_dir, "10_deliver", "render_preset.json"),
@@ -262,7 +276,10 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270):
     artifacts["deliver"] = [preset_path]
 
     for task in plan_data["tasks"]:
-        task["status"] = done[task["task_id"]]
+        if task["stage"] == "worldbuild":
+            task["status"] = "rendered" if render_states.get(task["shot"]) else "scripted"
+        else:
+            task["status"] = done[task["task_id"]]
 
     manifest = {
         "studio": "AI Production Studio",
@@ -294,3 +311,6 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270):
         "stages": list(artifacts),
         "workload": plan_data["workload"],
     }
+
+
+_pick_effect = pick_effect
