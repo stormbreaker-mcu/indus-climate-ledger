@@ -87,6 +87,30 @@ QC measures every finished plate's mid-frame luma mean/std and flags
 `too_dark`, `blown_out`, and `flat` shots in `09_qc/qc_report.json` so an
 agent can iterate without human eyes.
 
+## Sound, captions, and the master cut
+
+The pipeline no longer stops at finished plates. When ffmpeg is available
+(on PATH or via the bundled `imageio-ffmpeg` wheel), `run()` adds a final
+**master assembly** stage (`studio/master.py`) that produces
+`10_deliver/master.mp4`:
+
+- **Narration** — spoken VO via `studio/audio.py` (espeak-ng TTS through the
+  optional `espeakng-loader` wheel; supply your own lines with `--vo-file`,
+  one per shot, or use the built-in per-beat narration).
+- **Score + SFX** — a deterministic procedural soundtrack (drone chords,
+  riser into the crisis peak, cue-sheet SFX per shot) rendered with numpy.
+- **Captions** — `studio/compositor.py` burns kinetic captions into the
+  lower third, the hook stamp (`--hook-stamp`) into shot 1, and an end card
+  with the CTA.
+- **Scene art** — beat-matched composition: a sun disc with corona on the
+  flare beat, a horizon line on the energy-wave beat, telegraph-pole
+  silhouettes on the aurora beat, a radial burst at the crisis peak.
+- **Correct motion** — plates are cut ping-pong at an even
+  12->24 fps cadence (no double-speed, no judder, no hard loop point).
+
+QC gates the result: `09_qc/qc_report.json` reports `master` status
+(exists / has_audio / duration / caption count) and warns when missing.
+
 ## "Blender only for AI agents"
 
 `studio/blender_bridge.py` never assumes a human at a GUI. It generates

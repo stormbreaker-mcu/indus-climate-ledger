@@ -125,7 +125,7 @@ python -m studio.cli run --brief "A lighthouse keeper discovers an ocean of star
 python -m studio.cli run --brief "A dragon awakens beneath a burning city" --shots 6 --seed 42 --quality best
 ```
 
-Productions run through a 9-beat narrative structure (varied effects per shot, keyword-matched hero effect) and a `--quality` dial (`draft`/`good`/`best`) that controls supersampling and frame counts. Every plate receives a finishing pass (grade + grain + vignette) and QC measures luma statistics per shot.
+Productions run through a 9-beat narrative structure (varied effects per shot, keyword-matched hero effect) and a `--quality` dial (`draft`/`good`/`best`) that controls supersampling and frame counts. Every plate receives a finishing pass (grade + grain + vignette) and QC measures luma statistics per shot. When ffmpeg is available, the pipeline also assembles a talking `10_deliver/master.mp4`: espeak-ng narration, procedural score and SFX, burned-in kinetic captions and scene art, ping-pong 24fps motion, and a CTA end card — gated by QC.
 
 See [`studio/README.md`](studio/README.md). Tests: `python -m unittest tests.test_studio tests.test_vfx_forge`.
 

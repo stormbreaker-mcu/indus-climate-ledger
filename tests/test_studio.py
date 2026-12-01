@@ -8,11 +8,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 os.chdir(tempfile.mkdtemp(prefix="studio_test_"))
 
-from studio import blender_bridge, cli, pipeline, resolve_bridge  # noqa: E402
+from studio import audio, blender_bridge, cli, compositor, master, pipeline, resolve_bridge  # noqa: E402
 from studio import roster as roster_mod  # noqa: E402
 
 
@@ -273,6 +276,97 @@ class TestPipeline(unittest.TestCase):
         m2 = json.load(open(r2["manifest"]))
         self.assertEqual(m1["workload"], m2["workload"])
         self.assertEqual([t["agent_id"] for t in m1["tasks"]], [t["agent_id"] for t in m2["tasks"]])
+
+
+class TestAudio(unittest.TestCase):
+    def test_soundtrack_length_and_non_silent(self):
+        shots = [{"shot_id": "s%d" % i, "duration_s": 1.0, "sfx": "impact"} for i in range(3)]
+        samples, sr = audio.build_soundtrack(shots, end_card_s=1.0, seed=1)
+        self.assertEqual(sr, audio.SAMPLE_RATE)
+        self.assertEqual(len(samples), int((3.0 + 1.0) * sr))
+        self.assertGreater(np.abs(samples.astype(float)).mean(), 100)
+
+    def test_narration_makes_audio_louder_than_score_alone(self):
+        shots = [{"shot_id": "s1", "duration_s": 2.0, "sfx": "impact"}]
+        if not audio.espeak_available():
+            self.skipTest("espeak-ng not available")
+        with_vo, _ = audio.build_soundtrack(shots, vo_lines=["Hello world"], seed=2)
+        score_only, _ = audio.build_soundtrack(shots, vo_lines=None, seed=2)
+        self.assertFalse(np.array_equal(with_vo, score_only))
+
+    def test_write_wav_roundtrip(self):
+        import wave
+        samples = (np.sin(np.linspace(0, 440 * 6.28, 4410)) * 10000).astype(np.int16)
+        path = audio.write_wav(os.path.join(tempfile.mkdtemp(), "a.wav"), samples, 22050)
+        with wave.open(path) as w:
+            self.assertEqual(w.getframerate(), 22050)
+            self.assertEqual(w.getnframes(), 4410)
+
+
+class TestCompositor(unittest.TestCase):
+    def test_caption_wrapping_and_coverage(self):
+        lines = compositor.wrap_caption("one two three " * 6, max_chars=30)
+        self.assertGreater(len(lines), 1)
+        self.assertTrue(all(len(l) <= 34 for l in lines))
+
+    def test_scene_overlay_returns_same_size(self):
+        rng = np.random.default_rng(0)
+        img = Image.new("RGB", (108, 192), (30, 30, 60))
+        for effect in ("fire", "caustics", "tunnel", "aurora", "starfield"):
+            out = compositor.scene_overlay(img, effect, 0.5, rng)
+            self.assertEqual(out.size, img.size)
+
+    def test_end_card_fades(self):
+        a = compositor.end_card("T", "SUB", "CTA", 108, 192, 0.0)
+        b = compositor.end_card("T", "SUB", "CTA", 108, 192, 0.5)
+        self.assertFalse(np.array_equal(np.asarray(a), np.asarray(b)))
+
+    def test_draw_caption_burns_pixels(self):
+        img = Image.new("RGB", (108, 192), (0, 0, 0))
+        out = np.asarray(compositor.draw_caption(img, "HELLO WORLD"))
+        self.assertGreater(out[170].mean(), 5)
+
+
+class TestMaster(unittest.TestCase):
+    def _mini_project(self):
+        proj = tempfile.mkdtemp()
+        shots = []
+        for i in range(2):
+            sid = "shot_%03d" % (i + 1)
+            frames = [(np.ones((112, 64, 3)) * (30 + 20 * f)).astype(np.uint8) for f in range(8)]
+            imgs = [Image.fromarray(f) for f in frames]
+            path = os.path.join(proj, "05_vfx", "%s_post.gif" % sid)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=83, loop=0)
+            shots.append({"shot_id": sid, "duration_s": 1.0, "description": "d", "vfx_effect": "nebula"})
+        return proj, shots
+
+    def test_frame_source_index_even_cadence_and_pingpong(self):
+        idx = [master.frame_source_index(j, 8) for j in range(48)]
+        self.assertEqual(idx[0], 0)
+        self.assertEqual(idx[2], 1)
+        self.assertEqual(idx[4], 2)
+        self.assertEqual(idx[28], 0)
+        self.assertEqual(idx[30], 1)
+
+    def test_assemble_produces_master_with_audio(self):
+        if master.ffmpeg_exe() is None:
+            self.skipTest("ffmpeg not available")
+        proj, shots = self._mini_project()
+        info = master.assemble(proj, shots, title="T", vo_lines=["Line one", "Line two"],
+                               end_card_s=0.5, seed=1)
+        self.assertTrue(os.path.isfile(info["path"]))
+        self.assertTrue(os.path.isfile(info["audio"]))
+        self.assertAlmostEqual(info["duration_s"], 2.5, places=2)
+        probe = subprocess.run([master.ffmpeg_exe(), "-i", info["path"]],
+                               capture_output=True, text=True)
+        self.assertIn("Audio:", probe.stderr)
+        self.assertIn("Video:", probe.stderr)
+
+    def test_assemble_pingpong_motion(self):
+        proj, shots = self._mini_project()
+        info = master.assemble(proj, shots, title="T", vo_lines=None, end_card_s=0.0, seed=2)
+        self.assertEqual(info["captions"][0]["shot_id"], "shot_001")
 
 
 class TestCli(unittest.TestCase):

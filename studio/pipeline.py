@@ -16,6 +16,18 @@ from datetime import datetime
 from . import blender_bridge, resolve_bridge
 from .roster import HEADCOUNT, agents_for_stage, roster
 
+VO_LINES = {
+    "Establishing atmosphere": "It starts quietly.",
+    "Inciting energy": "Then everything changes.",
+    "Rising tension": "The tension builds. Look closer.",
+    "First turning point": "This is the turning point.",
+    "Escalation": "And it keeps escalating.",
+    "Crisis peak": "Here is the peak. This is why it matters.",
+    "Revelation": "The truth reveals itself.",
+    "Calm after the storm": "And then... calm.",
+    "Final image": "Some stories stay with you.",
+}
+
 SHADER_PALETTES = {
     "fire": "fire", "caustics": "ice", "starfield": "mono",
     "nebula": "sunset", "tunnel": "neon", "aurora": "aurora", "plasma": "neon",
@@ -275,7 +287,7 @@ def _image_stats(path):
         return {"frames": 0, "luma_mean": None, "luma_std": None, "flags": ["unreadable"]}
 
 
-def _qc_report(brief, shots, artifacts, render_states=None, plate_paths=None):
+def _qc_report(brief, shots, artifacts, render_states=None, plate_paths=None, master_info=None):
     checks = []
     for stage, files in artifacts.items():
         for f in files:
@@ -294,6 +306,16 @@ def _qc_report(brief, shots, artifacts, render_states=None, plate_paths=None):
         per_shot.append(entry)
         for flag in stats["flags"]:
             warnings.append("%s: %s" % (sid, flag))
+    master = {"exists": False, "has_audio": False, "duration_s": None}
+    if master_info:
+        master["exists"] = os.path.isfile(master_info["path"])
+        master["has_audio"] = bool(master_info.get("audio")) and os.path.isfile(master_info["audio"])
+        master["duration_s"] = master_info.get("duration_s")
+        master["captions"] = len(master_info.get("captions", []))
+        if not master["exists"]:
+            warnings.append("master.mp4 missing")
+        if not master["has_audio"]:
+            warnings.append("master soundtrack missing")
     return {
         "title": brief,
         "checks": len(checks),
@@ -303,13 +325,16 @@ def _qc_report(brief, shots, artifacts, render_states=None, plate_paths=None):
         "rendered_3d": sum(1 for r in render_states.values() if r),
         "scripted_3d": len(scripted),
         "shots": per_shot,
+        "master": master,
         "details": checks,
         "reviewed_by": ["AGT-005", "AGT-044", "AGT-045"],
     }
 
 
-def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270, quality="good"):
+def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270, quality="good",
+        vo_lines=None, hook_stamp=None):
     from vfx_forge import motion as motion_backend, shaders as shader_backend, video_fx
+    from vfx_forge.registry import ffmpeg_available
 
     if quality not in QUALITY:
         raise ValueError("unknown quality '%s'; expected one of %s" % (quality, ", ".join(QUALITY)))
@@ -378,13 +403,24 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270, qu
     cue_path = _write(os.path.join(project_dir, "08_sound", "cue_sheet.json"), json.dumps(_sound_cue(brief, shots, seed), indent=2))
     artifacts["sound"] = [cue_path]
 
-    qc_path = _write(os.path.join(project_dir, "09_qc", "qc_report.json"),
-                     json.dumps(_qc_report(brief, shots, artifacts, render_states, plate_paths), indent=2))
-    artifacts["qc"] = [qc_path]
-
     preset_path = _write(os.path.join(project_dir, "10_deliver", "render_preset.json"),
                          json.dumps(resolve_bridge.render_preset(project_dir), indent=2))
     artifacts["deliver"] = [preset_path]
+
+    narration = vo_lines or [VO_LINES.get(s["beat"], s["description"]) for s in shots]
+    cue_sfx = [c["sfx"] for c in _sound_cue(brief, shots, seed)["cues"]]
+    master_info = None
+    if ffmpeg_available():
+        from . import master as master_mod
+        master_info = master_mod.assemble(
+            project_dir, shots, title=title, vo_lines=narration,
+            hook_stamp=hook_stamp, seed=seed, sfx_names=cue_sfx)
+        artifacts["deliver"].append(master_info["path"])
+
+    qc_path = _write(os.path.join(project_dir, "09_qc", "qc_report.json"),
+                     json.dumps(_qc_report(brief, shots, artifacts, render_states, plate_paths,
+                                           master_info), indent=2))
+    artifacts["qc"] = [qc_path]
 
     for task in plan_data["tasks"]:
         if task["stage"] == "worldbuild":
@@ -399,6 +435,8 @@ def run(brief, shot_count=5, seed=0, project_dir=None, width=480, height=270, qu
         "created": datetime.now().isoformat(),
         "seed": seed,
         "quality": quality,
+        "narration": narration,
+        "master": master_info,
         "headcount": HEADCOUNT,
         "agents_assigned": plan_data["agents_assigned"],
         "workload": plan_data["workload"],

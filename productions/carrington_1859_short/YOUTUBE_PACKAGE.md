@@ -4,12 +4,17 @@ Produced by the AI Production Studio (`studio/`) from the brief
 *"In 1859 a solar storm so vast sets telegraph wires on fire and auroras
 blaze over the equator"* — seed `1859`, 6 shots, 9:16 vertical.
 
-- **Reel:** `master_vertical.mp4` — native 1080x1920 H.264 (crf 20, 24 fps,
-  16.46 s, QC PASS). Plates rendered at 2x supersampling (2160x3840 internal,
-  Lanczos downsample), finished with grade + grain + vignette, then cut to
-  the editorial timeline: each shot's loop plate cycles for its exact
-  `duration_s` at 24 fps, so the video matches the EDL and voiceover
-  timecodes below.
+- **Reel:** `master_vertical.mp4` — native 1080x1920 H.264 + AAC audio
+  (24 fps, 18.46 s incl. 2 s end card, 10 MB, QC PASS). Shot on plates
+  rendered at 2x supersampling (2160x3840 internal, Lanczos downsample) and
+  finished with grade + grain + vignette.
+  - **Sound:** spoken narration (espeak-ng TTS), procedural score
+    (drone + riser + crisis hit), cue-sheet SFX per shot — muxed by the
+    studio's `master` stage.
+  - **On-screen text:** date stamp "SEPTEMBER 1, 1859" burned into shot 1,
+    kinetic captions carrying every narration line, end card with CTA.
+  - **Motion:** loop plates play ping-pong at an even 12->24 fps cadence
+    (no double-speed, no judder, no hard loop point).
 - **Thumbnail:** `thumbnail.png` (1080x1920, crisis-peak plate + title type)
 
 ## Packaging
@@ -39,36 +44,45 @@ Where were you?" — drives replies; reply to first 20 within the hour.
 
 **CTA (end card):** "Follow — the 2012 near-miss deserves its own video."
 
-## Voiceover script (timed to the edit)
+## Voiceover script (as burned into the master)
 
-| TC in | TC out | Shot / effect | VO |
-| :--- | :--- | :--- | :--- |
-| 0:00.0 | 0:03.3 | shot_001 nebula | "September 1st, 1859. An astronomer stares at the sun." |
-| 0:03.3 | 0:06.8 | shot_002 fire | "Richard Carrington sees a white-hot flare explode from its surface." |
-| 0:06.8 | 0:09.5 | shot_003 caustics | "Eighteen hours later, that energy slams into Earth." |
-| 0:09.5 | 0:11.6 | shot_004 tunnel | "Telegraph wires spark. Operators are thrown back. Papers catch fire." |
-| 0:11.6 | 0:14.6 | shot_005 aurora | "Auroras blaze over Cuba, Hawaii — even Colombia." |
-| 0:14.6 | 0:16.5 | shot_006 fire (1.8x) | "If it struck tonight, the grid would die for months. We missed the next one by nine days." |
+These lines are narrated by the studio's TTS voice and shown as kinetic
+captions at each shot's start (shot start timecodes from the edit):
+
+| TC in | Shot / effect | VO |
+| :--- | :--- | :--- |
+| 0:00.0 | shot_001 nebula | "September 1st, 1859. An astronomer stares at the sun." |
+| 0:03.3 | shot_002 fire | "Richard Carrington sees a white-hot flare explode from its surface." |
+| 0:06.8 | shot_003 caustics | "Eighteen hours later, that energy slams into Earth." |
+| 0:09.5 | shot_004 tunnel | "Telegraph wires spark. Operators are thrown back." |
+| 0:11.6 | shot_005 aurora | "Auroras blaze over Cuba, Hawaii, even Colombia." |
+| 0:14.6 | shot_006 fire (1.8x) | "If it struck tonight, the grid would die for months. We missed the next one by nine days." |
+| 0:16.5 | end card | "FOLLOW - the 2012 near-miss deserves its own video" |
 
 SFX/music cues are in the studio's `08_sound/cue_sheet.json` (ambience,
 impact, music per shot — mix bus 5.1, runtime `00:00:16:11` @ 24 fps).
 
 ## Production record
 
-- 50-agent studio, 23 agents assigned, 25 tasks, 38 artifacts, QC PASS
+- 50-agent studio, 23 agents assigned, 25 tasks, 38+ artifacts, QC PASS
+  (QC now gates on the master file existing, having an audio track, and
+  caption coverage)
 - Effects by beat: nebula → fire (hero) → caustics → tunnel → aurora →
-  fire at 1.8x intensity (crisis peak)
+  fire at 1.8x intensity (crisis peak), with scene art burned in: sun disc
+  + corona (flare beat), horizon line (energy wave), telegraph-pole
+  silhouettes (aurora beat), radial white burst (crisis peak)
 - Every plate finished with grade + film grain + vignette
   (`vfx_forge.video_fx.finish`); luma stats per shot in QC report, no flags
 - Full project (screenplay, storyboard, previz, 3D scripts, EDL, grade
-  recipes, cue sheet, QC) available by re-running:
+  recipes, cue sheet, soundtrack WAV, QC) reproducible with:
 
 ```bash
 python -m studio.cli run \
   --brief "In 1859 a solar storm so vast sets telegraph wires on fire and auroras blaze over the equator" \
-  --shots 6 --seed 1859 --width 1080 --height 1920 --quality good
+  --shots 6 --seed 1859 --width 1080 --height 1920 --quality good \
+  --hook-stamp "SEPTEMBER 1, 1859" \
+  --vo-file vo_lines.txt
 ```
 
-The MP4 master was encoded from the finished plates with ffmpeg
-(libx264, yuv420p, faststart), with each shot's 16-frame loop cycled to its
-editorial duration at 24 fps.
+(`vo_lines.txt` = the six VO lines above, one per shot. Omit `--vo-file`
+for the studio's generic per-beat narration.)

@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from .paths import check_path
-from .registry import ffmpeg_available
+from .registry import ffmpeg_available, ffmpeg_exe
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".avi", ".mkv", ".m4v"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp"}
@@ -48,7 +48,7 @@ def load_frames(path):
 
 
 def _decode_video(path):
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = ffmpeg_exe()
     if not ffmpeg:
         raise RuntimeError("ffmpeg is required for %s input; install it or supply a .gif instead" % os.path.splitext(path)[1])
     probe = subprocess.run(
@@ -197,7 +197,7 @@ def _encode_gif(frames, fps, path):
 
 
 def _encode_mp4(frames, fps, path):
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = ffmpeg_exe()
     if not ffmpeg:
         raise RuntimeError("ffmpeg is not installed; write .gif or PNG frames instead")
     h, w = frames[0].shape[:2]

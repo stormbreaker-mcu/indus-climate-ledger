@@ -27,8 +27,19 @@ LIMITS = {
 }
 
 
+def ffmpeg_exe():
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        return None
+
+
 def ffmpeg_available():
-    return shutil.which("ffmpeg") is not None
+    return ffmpeg_exe() is not None
 
 
 def param(name, ptype, default, description, minimum=None, maximum=None, enum=None):
